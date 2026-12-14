@@ -289,44 +289,52 @@ describe('computeCareerRecords', () => {
     expect(Math.round(records.bestRatio?.winPercentage ?? 0)).toBe(100)
   })
 
-  it('computes the loser-based records (most losses, loss streaks, most conceded)', () => {
+  it('computes the active losing streak and worst win percentage', () => {
     const matches = [
       match('m1', 'a', 'b', 1, 2, '2026-08-01'), // a loses
       match('m2', 'a', 'b', 1, 2, '2026-08-08'), // a loses again → a 2-loss streak, b wins
-      match('m3', 'a', 'c', 0, 1, '2026-08-15'), // a loses 3rd → 3-loss + 3-winless; also most losses (3)
+      match('m3', 'a', 'c', 0, 1, '2026-08-15'), // a loses 3rd → active 3-loss streak
       match('m4', 'c', 'b', 0, 0, '2026-08-15'), // draw
     ]
     const records = computeCareerRecords(matches, players)
-    // a (יוסף) lost all 3 → most losses 3
-    expect(records.mostLosses?.name).toBe('יוסף')
-    expect(records.mostLosses?.losses).toBe(3)
-    // 3 consecutive losses
-    expect(records.longestLossStreak?.name).toBe('יוסף')
-    expect(records.longestLossStreak?.length).toBe(3)
-    // a never won → winless streak spans all 3
-    expect(records.longestWinlessStreak?.name).toBe('יוסף')
-    expect(records.longestWinlessStreak?.length).toBe(3)
+    // a (יוסף) is currently on a 3-loss streak
+    expect(records.currentLossStreak?.name).toBe('יוסף')
+    expect(records.currentLossStreak?.length).toBe(3)
+    // a's 0% is the worst ratio among players with 3+ games
+    expect(records.worstRatio?.name).toBe('יוסף')
+    expect(records.worstRatio?.winPercentage).toBe(0)
+    expect(records.bestRatio?.name).toBe('ספי')
   })
 
-  it('picks the player with the most losses, not just the first with one', () => {
+  it('resets a losing streak when the player is no longer on one', () => {
+    const matches = [
+      match('m1', 'a', 'b', 1, 2, '2026-08-01'),
+      match('m2', 'a', 'b', 1, 2, '2026-08-08'),
+      match('m3', 'a', 'b', 2, 1, '2026-08-15'), // win breaks the streak
+    ]
+    const records = computeCareerRecords(matches, players)
+    expect(records.currentLossStreak).toBeNull()
+  })
+
+  it('picks the lowest win ratio among active players with enough games', () => {
     const matches = [
       match('m1', 'c', 'b', 1, 0),
       match('m2', 'c', 'b', 1, 0),
       match('m3', 'c', 'b', 1, 0), // ספי: 3 losses
-      match('m4', 'c', 'a', 1, 0), // יוסף: 1 loss
+      match('m4', 'c', 'a', 1, 0), // יוסף: 1 loss (too few games for ratio)
     ]
     const records = computeCareerRecords(matches, players)
-    expect(records.mostLosses?.name).toBe('ספי')
-    expect(records.mostLosses?.losses).toBe(3)
+    expect(records.worstRatio?.name).toBe('ספי')
+    expect(records.worstRatio?.winPercentage).toBe(0)
+    expect(records.bestRatio?.name).toBe('אשגרה')
   })
 
   it('returns null records before any matches', () => {
     const records = computeCareerRecords([], players)
     expect(records.overallChampion).toBeNull()
     expect(records.currentWinStreak).toBeNull()
+    expect(records.currentLossStreak).toBeNull()
     expect(records.bestRatio).toBeNull()
-    expect(records.mostLosses).toBeNull()
-    expect(records.longestLossStreak).toBeNull()
-    expect(records.longestWinlessStreak).toBeNull()
+    expect(records.worstRatio).toBeNull()
   })
 })

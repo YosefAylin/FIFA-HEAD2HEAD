@@ -186,14 +186,12 @@ export function bestTies(
 export interface CareerRecords {
   /** The longest CURRENTLY-ACTIVE win streak — the hot hand right now. */
   currentWinStreak: { name: string; length: number; tie?: string[] } | null
+  /** The longest CURRENTLY-ACTIVE losing streak — the cold hand right now. */
+  currentLossStreak: { name: string; length: number; tie?: string[] } | null
   /** Best all-time win ratio (min 3 matches), tiebreak more games. */
   bestRatio: { name: string; winPercentage: number; wins: number; matches: number; tie?: string[] } | null
-  /** Most losses by one player all-time. */
-  mostLosses: { name: string; losses: number; tie?: string[] } | null
-  /** Longest run of consecutive losses by one player. */
-  longestLossStreak: { name: string; length: number; tie?: string[] } | null
-  /** Longest run without a win (losses + draws) by one player. */
-  longestWinlessStreak: { name: string; length: number; tie?: string[] } | null
+  /** Worst all-time win ratio (min 3 matches), tiebreak more games. */
+  worstRatio: { name: string; winPercentage: number; wins: number; matches: number; tie?: string[] } | null
   /** All-time #1 by points (tiebreak goal difference) — the trophy cabinet. */
   overallChampion: { name: string; points: number; goalDifference: number; matches: number; tie?: string[] } | null
 }
@@ -209,67 +207,23 @@ export function computeCareerRecords(matches: Match[], players: Player[]): Caree
 
   const active = matches.filter((m) => !m.deleted_at)
 
-  // Longest consecutive streak matching a predicate (win, loss, winless).
-  const bestRun = (outcomes: PlayerOutcome[], keep: (o: PlayerOutcome) => boolean): number => {
-    let run = 0
-    let best = 0
-    for (const o of outcomes) {
-      if (keep(o)) {
-        run++
-        if (run > best) best = run
-      } else {
-        run = 0
-      }
-    }
-    return best
-  }
-
-  // Longest consecutive-loss streak per player (tie-aware).
-  const lossRuns = regulars
-    .map((p) => ({ p, best: bestRun(outcomesForPlayer(active, p.id), (o) => o.lost) }))
-    .filter((r) => r.best > 0)
-    .sort((a, b) => b.best - a.best)
-    .map((r) => ({ name: r.p.name, value: r.best }))
-  const longestLossStreak = lossRuns.length
-    ? { ...bestTies(lossRuns)!, length: lossRuns[0].value }
-    : null
-
-  // Longest run without a win (losses + draws) per player (tie-aware).
-  const winlessRuns = regulars
-    .map((p) => ({ p, best: bestRun(outcomesForPlayer(active, p.id), (o) => !o.won) }))
-    .filter((r) => r.best > 0)
-    .sort((a, b) => b.best - a.best)
-    .map((r) => ({ name: r.p.name, value: r.best }))
-  const longestWinlessStreak = winlessRuns.length
-    ? { ...bestTies(winlessRuns)!, length: winlessRuns[0].value }
-    : null
-
-  // All-time leader in losses (tie-aware).
   const statRows = regulars
     .map((p) => ({ p, s: computePlayerStats(active, p.id) }))
     .filter((r) => r.s.matches > 0)
 
-  // The hot hand right now: the longest streak of wins a player is currently
-  // sitting on (their most recent matches), needing at least two in a row.
-  const streakCands = statRows
-    .filter((r) => r.s.currentStreak.startsWith('W') && r.s.currentStreak.length >= 2)
-    .map((r) => ({ name: r.p.name, value: r.s.currentStreak.length }))
-    .sort((a, b) => b.value - a.value)
-  const currentWinStreak = streakCands.length
-    ? { ...bestTies(streakCands)!, length: streakCands[0].value }
-    : null
+  // Current active win/loss streaks: the longest run a player is sitting on
+  // right now (their most recent matches), needing at least two in a row.
+  const currentStreak = (result: 'W' | 'L') => {
+    const cands = statRows
+      .filter((r) => r.s.currentStreak.startsWith(result) && r.s.currentStreak.length >= 2)
+      .map((r) => ({ name: r.p.name, value: r.s.currentStreak.length }))
+      .sort((a, b) => b.value - a.value)
+    return cands.length ? { ...bestTies(cands)!, length: cands[0].value } : null
+  }
+  const currentWinStreak = currentStreak('W')
+  const currentLossStreak = currentStreak('L')
 
-  // Most losses: `bestTies` expects the entries sorted best-first.
-  const lossEntries = statRows
-    .filter((r) => r.s.losses > 0)
-    .sort((a, b) => b.s.losses - a.s.losses)
-    .map((r) => ({ name: r.p.name, value: r.s.losses }))
-  const mostLossesRaw = bestTies(lossEntries)
-  const mostLosses = mostLossesRaw
-    ? { name: mostLossesRaw.name, losses: mostLossesRaw.value, tie: mostLossesRaw.tie }
-    : null
-
-  // Best all-time win ratio (needs a real sample — at least 3 games).
+  // Best / worst all-time win ratio (needs a real sample — at least 3 games).
   const ratioSorted = statRows
     .filter((r) => r.s.matches >= 3)
     .slice()
@@ -284,6 +238,23 @@ export function computeCareerRecords(matches: Match[], players: Player[]): Caree
         wins: ratioSorted[0].s.wins,
         matches: ratioSorted[0].s.matches,
         tie: ratioTie?.tie,
+      }
+    : null
+
+  const worstSorted = statRows
+    .filter((r) => r.s.matches >= 3)
+    .slice()
+    .sort((a, b) => a.s.winPercentage - b.s.winPercentage || b.s.matches - a.s.matches)
+  const worstTie = worstSorted.length
+    ? bestTies(worstSorted.map((r) => ({ name: r.p.name, value: r.s.winPercentage })))
+    : null
+  const worstRatio = worstSorted.length
+    ? {
+        name: worstSorted[0].p.name,
+        winPercentage: worstSorted[0].s.winPercentage,
+        wins: worstSorted[0].s.wins,
+        matches: worstSorted[0].s.matches,
+        tie: worstTie?.tie,
       }
     : null
 
@@ -318,10 +289,9 @@ export function computeCareerRecords(matches: Match[], players: Player[]): Caree
 
   return {
     currentWinStreak,
+    currentLossStreak,
     bestRatio,
-    mostLosses,
-    longestLossStreak,
-    longestWinlessStreak,
+    worstRatio,
     overallChampion,
   }
 }

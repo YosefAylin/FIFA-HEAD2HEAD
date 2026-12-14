@@ -119,7 +119,8 @@ describe('computeCareerRecords active players only', () => {
     ]
     const records = computeCareerRecords(matches, [...activePlayers, retired])
     expect(records.overallChampion?.name).toBe('ספי')
-    expect(records.mostLosses?.name).toBe('יוסף')
-    expect(records.bestRatio?.name).toBe('יוסף') // not the retired 5-0 winner
+    expect(records.worstRatio?.name).toBe('יוסף') // not the retired 5-0 winner
+    expect(records.worstRatio?.winPercentage).toBe(0)
+    expect(records.bestRatio?.name).toBe('יוסף')
   })
 })

@@ -1,12 +1,17 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ArrowDownRight, Check, Clock, Crown, Flame, Percent, Share2, Snowflake, TrendingDown } from 'lucide-react'
+import { ArrowDownRight, Check, Clock, Crown, Flame, Pencil, Percent, Share2, TrendingDown, Wine } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
+import { Modal } from '@/components/ui/Modal'
 import { TieNames } from '@/components/widgets/TieNames'
 import { useTournamentData } from '@/lib/supabase/useTournamentData'
+import { useWhiskyBringers } from '@/lib/supabase/useWhiskyBringers'
 import { computeCareerRecords } from '@/lib/supabase/stats'
+import { mostWhiskyBringers } from '@/lib/supabase/whiskyBringers'
+import { formatWeekKey, getCurrentWeekKey } from '@/lib/utils/dateHelpers'
 import { copyText } from '@/lib/utils/clipboard'
+import { regularsOnly } from '@/lib/utils/playerHelpers'
 
 /** Share-text holder (kept inline "A = B = C" so the copied text reads flat). */
 function shareHolder(name: string, tie?: string[]): string {
@@ -82,8 +87,26 @@ function RecordRow({
 export function RecordsBoard() {
   const { players, matches, loading } = useTournamentData()
   const [copied, setCopied] = useState(false)
+  const [bringersOpen, setBringersOpen] = useState(false)
+  const { history: bringerHistory, setBringers } = useWhiskyBringers()
 
   const records = useMemo(() => computeCareerRecords(matches, players), [matches, players])
+  const bringerRecord = useMemo(
+    () => mostWhiskyBringers(bringerHistory, players),
+    [bringerHistory, players]
+  )
+  const bringerWeeks = useMemo(() => {
+    const keys = [...new Set(matches.filter((m) => !m.deleted_at).map((m) => m.week_start_date))]
+    if (keys.length) {
+      const current = getCurrentWeekKey()
+      if (!keys.includes(current)) keys.push(current)
+    }
+    return keys.sort((a, b) => b.localeCompare(a))
+  }, [matches])
+  const bringerOptions = useMemo(
+    () => regularsOnly(players).slice().sort((a, b) => a.name.localeCompare(b.name)),
+    [players]
+  )
 
   if (loading) return <p className="py-10 text-center text-muted-foreground">טוען…</p>
 
@@ -101,7 +124,7 @@ export function RecordsBoard() {
     }
   }
 
-  const hasShame = Boolean(records.mostLosses || records.longestLossStreak || records.longestWinlessStreak)
+  const hasShame = Boolean(records.currentLossStreak || records.worstRatio || bringerRecord)
 
   return (
     <div className="flex flex-col gap-4">
@@ -178,53 +201,118 @@ export function RecordsBoard() {
         </section>
       )}
 
-      {hasShame && (
+      {(hasShame || bringerWeeks.length > 0) && (
         <section className="flex flex-col gap-2">
-          <h2 className="flex items-center gap-1.5 px-1 text-sm font-bold">
-            <TrendingDown className="h-4 w-4 text-destructive" /> קיר הבושה
-          </h2>
-          {records.mostLosses && (
+          <div className="flex items-center justify-between gap-2 px-1">
+            <h2 className="flex items-center gap-1.5 text-sm font-bold">
+              <TrendingDown className="h-4 w-4 text-destructive" /> קיר הבושה
+            </h2>
+            {bringerWeeks.length > 0 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8 px-2 text-xs text-muted-foreground"
+                onClick={() => setBringersOpen(true)}
+              >
+                <Pencil className="h-3.5 w-3.5" /> עריכת מביאי וויסקי
+              </Button>
+            )}
+          </div>
+          {records.currentLossStreak && (
             <RecordRow
               index={0}
               tone="bad"
-              icon={<TrendingDown className="h-5 w-5" />}
-              title="הכי הרבה הפסדים"
-              holder={<TieNames name={records.mostLosses.name} tie={records.mostLosses.tie} />}
-              value={records.mostLosses.losses}
-              unit="הפסדים"
-            />
-          )}
-          {records.longestLossStreak && (
-            <RecordRow
-              index={1}
-              tone="bad"
               icon={<ArrowDownRight className="h-5 w-5" />}
-              title="רצף הפסדים"
-              holder={<TieNames name={records.longestLossStreak.name} tie={records.longestLossStreak.tie} />}
-              value={records.longestLossStreak.length}
+              title="רצף ההפסדים הפעיל"
+              holder={<TieNames name={records.currentLossStreak.name} tie={records.currentLossStreak.tie} />}
+              value={records.currentLossStreak.length}
               unit="ברצף"
             />
           )}
-          {records.longestWinlessStreak && (
+          {records.worstRatio && (
+            <RecordRow
+              index={1}
+              tone="bad"
+              icon={<Percent className="h-5 w-5" />}
+              title="אחוז הניצחונות הנמוך"
+              holder={<TieNames name={records.worstRatio.name} tie={records.worstRatio.tie} />}
+              value={`${Math.round(records.worstRatio.winPercentage)}%`}
+              unit="ניצחון"
+            />
+          )}
+          {bringerRecord && (
             <RecordRow
               index={2}
               tone="bad"
-              icon={<Snowflake className="h-5 w-5" />}
-              title="הכי הרבה בלי ניצחון"
-              holder={<TieNames name={records.longestWinlessStreak.name} tie={records.longestWinlessStreak.tie} />}
-              value={records.longestWinlessStreak.length}
-              unit="משחקים"
+              icon={<Wine className="h-5 w-5" />}
+              title="מביא הוויסקי הכי הרבה"
+              holder={<TieNames name={bringerRecord.name} tie={bringerRecord.tie} />}
+              value={bringerRecord.count}
+              unit="פעמים"
             />
+          )}
+          {!records.currentLossStreak && !records.worstRatio && !bringerRecord && (
+            <p className="rounded-xl border border-dashed border-border bg-surface/50 py-6 text-center text-sm text-muted-foreground">
+              אין עדיין נתונים בקיר הבושה
+            </p>
           )}
         </section>
       )}
 
-      {!champion && !records.currentWinStreak && !records.bestRatio && !hasShame && (
+      {!champion && !records.currentWinStreak && !records.bestRatio && !hasShame && bringerWeeks.length === 0 && (
         <div className="rounded-2xl border border-dashed border-border bg-surface/50 py-12 text-center">
           <p className="text-3xl">🏆</p>
           <p className="mt-2 text-sm text-muted-foreground">אין עדיין שיאים — רשמו את המשחק הראשון ופתחו את ארון הגביעים!</p>
         </div>
       )}
+
+      <Modal
+        open={bringersOpen}
+        onClose={() => setBringersOpen(false)}
+        title="מביאי הוויסקי"
+      >
+        <p className="mb-3 text-xs text-muted-foreground">
+          סימון ידני של מי הביא וויסקי בכל שבוע (אפשר לבחור כמה) — לא מחושב מכלל הטבלה האוטומטי.
+        </p>
+        <ul className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto pe-1">
+          {bringerWeeks.map((weekKey) => {
+            const selectedIds = bringerHistory[weekKey] ?? []
+            const toggleBringer = (playerId: string) => {
+              const next = selectedIds.includes(playerId)
+                ? selectedIds.filter((id) => id !== playerId)
+                : [...selectedIds, playerId]
+              void setBringers(weekKey, next)
+            }
+            return (
+              <li key={weekKey} className="rounded-xl border border-border bg-background/40 p-2.5">
+                <p className="mb-2 text-xs font-semibold text-muted-foreground">
+                  {formatWeekKey(weekKey)}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {bringerOptions.map((p) => {
+                    const selected = selectedIds.includes(p.id)
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => toggleBringer(p.id)}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-200 ${
+                          selected
+                            ? 'border-primary bg-primary text-primary-foreground'
+                            : 'border-border bg-surface text-foreground hover:border-primary/40'
+                        }`}
+                      >
+                        {p.name}
+                      </button>
+                    )
+                  })}
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      </Modal>
     </div>
   )
 }
