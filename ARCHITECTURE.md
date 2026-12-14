@@ -108,7 +108,7 @@ This is the most important data pattern to learn. Runtime overrides and all bot 
 | `bot_state` | bot cursor/lock/cooldown/proactive budget — see §6.7 |
 | `tournament` | gate override: `'auto' | 'on' | 'off'` |
 | `whisky_exemptions` | whisky pardons for a week: `{ week, player_ids, hidden_auto_ids }` (the latest gameweek's bringer is auto-exempt unless toggled off) |
-| `whisky_bringers` | manual whisky bringers by week: `{ weeks: { [weekKey]: player_id[] } }` (feeds the "most whisky bringers" record; independent of the rule) |
+| `whisky_bringers` | manual whisky bringers by week: `{ weeks: { [weekKey]: { mandatory?: { playerId, brought }, generous: player_id[] } } }` (mandatory confirmations feed wall of shame; generous feeds שולחן נדיב) |
 | `bot_memory` | rolling "what the bot remembers about the group" |
 | `bot_lore_excerpt` | compacted WhatsApp group history (from admin import) |
 | `bot_enable_lore` / `bot_history_window` | lore toggle / reply history window |

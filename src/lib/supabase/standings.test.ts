@@ -3,6 +3,7 @@ import {
   buildPlayerTournamentHistory,
   groupStandingsRows,
   lastPlayerTournament,
+  mandatoryBringerForWeek,
   playerMatchesInDay,
   whiskyExemptPlayer,
 } from './standings'
@@ -248,5 +249,49 @@ describe('whiskyExemptPlayer', () => {
       match({ id: 'a', home_player_1_id: 'g1', away_player_1_id: 'g2', home_score: 1, away_score: 0, created_at: '2026-08-22T18:00:00Z' }),
     ]
     expect(whiskyExemptPlayer(roster, matches)).toBeNull()
+  })
+})
+
+describe('mandatoryBringerForWeek', () => {
+  const roster: Player[] = [
+    player({ id: 'p1', name: 'יוסף' }),
+    player({ id: 'p2', name: 'ספי' }),
+    player({ id: 'p3', name: 'אשגרה' }),
+  ]
+
+  const week = (weekKey: string, loserId: string) => {
+    const [top, middle] = ['p1', 'p2', 'p3'].filter((id) => id !== loserId)
+    return [
+      match({ id: `${weekKey}-1`, week_start_date: weekKey, home_player_1_id: top, away_player_1_id: loserId, home_score: 2, away_score: 0 }),
+      match({ id: `${weekKey}-2`, week_start_date: weekKey, home_player_1_id: top, away_player_1_id: middle, home_score: 2, away_score: 0 }),
+      match({ id: `${weekKey}-3`, week_start_date: weekKey, home_player_1_id: middle, away_player_1_id: loserId, home_score: 1, away_score: 0 }),
+    ]
+  }
+
+  it('picks last week’s loser for the target week', () => {
+    const matches = [...week('2026-08-15', 'p1'), ...week('2026-08-22', 'p3')]
+    expect(mandatoryBringerForWeek('2026-08-29', roster, matches)).toMatchObject({
+      weekKey: '2026-08-22',
+      playerId: 'p3',
+      repeatLast: false,
+    })
+  })
+
+  it('picks second-to-last when the same player lost last week and the week before', () => {
+    const matches = [...week('2026-08-15', 'p3'), ...week('2026-08-22', 'p3')]
+    expect(mandatoryBringerForWeek('2026-08-29', roster, matches)).toMatchObject({
+      weekKey: '2026-08-22',
+      playerId: 'p2',
+      repeatLast: true,
+    })
+  })
+
+  it('only uses weeks before the target week, and returns null before any earlier week', () => {
+    const matches = [...week('2026-08-15', 'p1'), ...week('2026-08-22', 'p3')]
+    expect(mandatoryBringerForWeek('2026-08-15', roster, matches)).toBeNull()
+    expect(mandatoryBringerForWeek('2026-08-22', roster, matches)).toMatchObject({
+      weekKey: '2026-08-15',
+      playerId: 'p1',
+    })
   })
 })

@@ -160,6 +160,62 @@ export function whiskyExemptPlayer(
   }
 }
 
+/**
+ * The player who must bring the whisky for `weekKey` because of the previous
+ * gameweek's results: last place there — unless the same player was last the
+ * week before too, in which case he is exempt and the second-to-last brings.
+ * Guests and inactive players are skipped; null when `weekKey` has no earlier
+ * played week.
+ */
+export function mandatoryBringerForWeek(
+  weekKey: string,
+  players: Player[],
+  matches: Match[]
+): WhiskyExemptPlayer | null {
+  const active = matches.filter((m) => !m.deleted_at && m.week_start_date < weekKey)
+  const weeks = [...new Set(active.map((m) => m.week_start_date))].sort((a, b) =>
+    b.localeCompare(a)
+  )
+  if (!weeks.length) return null
+
+  const regularIds = new Set(
+    regularsOnly(players)
+      .filter((p) => p.is_active !== false)
+      .map((p) => p.id)
+  )
+  const standingsForWeek = (key: string): StandingsRow[] => {
+    const weekMatches = active.filter((m) => m.week_start_date === key)
+    return sortStandings(
+      players
+        .map((p) => toRow(p, weekMatches, key))
+        .filter((r) => r.matches_played > 0 && regularIds.has(r.player_id))
+    )
+  }
+
+  const prevWeek = weeks[0]
+  const prevRows = standingsForWeek(prevWeek)
+  const last = prevRows[prevRows.length - 1]
+  if (!last) return null
+
+  let target = last
+  let repeatLast = false
+  if (weeks.length > 1) {
+    const beforeRows = standingsForWeek(weeks[1])
+    const beforeLast = beforeRows[beforeRows.length - 1]
+    if (beforeLast?.player_id === last.player_id && prevRows.length > 1) {
+      target = prevRows[prevRows.length - 2]
+      repeatLast = true
+    }
+  }
+
+  return {
+    weekKey: prevWeek,
+    playerId: target.player_id,
+    playerName: target.player_name,
+    repeatLast,
+  }
+}
+
 export interface PlayerMatchLine {
   matchId: string
   /** Opponent name(s), joined with " ו" for 2v2. */

@@ -4,9 +4,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { hasSupabaseConfig } from '@/lib/supabase/client'
 import {
   fetchWhiskyBringers,
-  setWeekWhiskyBringers,
+  setWeekGenerousBringers,
+  setWeekMandatoryBringer,
   subscribeToWhiskyBringers,
   type WhiskyBringerHistory,
+  type WhiskyBringerWeek,
 } from '@/lib/supabase/whiskyBringers'
 
 /** Manual per-week whisky bringer list, shared by the records board editor. */
@@ -35,20 +37,47 @@ export function useWhiskyBringers() {
     return subscribeToWhiskyBringers(setHistory)
   }, [refresh])
 
-  const setBringers = useCallback(async (weekKey: string, playerIds: string[]) => {
-    const ids = [...new Set(playerIds)]
-    setHistory((prev) => {
-      const next = { ...prev }
-      if (ids.length) next[weekKey] = ids
-      else delete next[weekKey]
-      return next
-    })
-    try {
-      await setWeekWhiskyBringers(weekKey, ids)
-    } catch {
-      // settings table missing — keep the optimistic in-memory state
-    }
-  }, [])
+  const updateLocal = useCallback(
+    (weekKey: string, update: (week: WhiskyBringerWeek) => WhiskyBringerWeek) => {
+      setHistory((prev) => {
+        const current: WhiskyBringerWeek = prev[weekKey] ?? { generous: [] }
+        const nextWeek = update({ ...current, generous: [...current.generous] })
+        const next = { ...prev }
+        if (!nextWeek.mandatory && !nextWeek.generous.length) delete next[weekKey]
+        else next[weekKey] = nextWeek
+        return next
+      })
+    },
+    []
+  )
 
-  return { history, loading, setBringers }
+  const setGenerous = useCallback(
+    async (weekKey: string, playerIds: string[]) => {
+      const ids = [...new Set(playerIds)]
+      updateLocal(weekKey, (week) => ({ ...week, generous: ids }))
+      try {
+        await setWeekGenerousBringers(weekKey, ids)
+      } catch {
+        // settings table missing — keep the optimistic in-memory state
+      }
+    },
+    [updateLocal]
+  )
+
+  const setMandatory = useCallback(
+    async (weekKey: string, playerId: string, brought: boolean) => {
+      updateLocal(weekKey, (week) => ({
+        mandatory: { playerId, brought },
+        generous: brought ? week.generous.filter((id) => id !== playerId) : week.generous,
+      }))
+      try {
+        await setWeekMandatoryBringer(weekKey, playerId, brought)
+      } catch {
+        // settings table missing — keep the optimistic in-memory state
+      }
+    },
+    [updateLocal]
+  )
+
+  return { history, loading, setGenerous, setMandatory }
 }

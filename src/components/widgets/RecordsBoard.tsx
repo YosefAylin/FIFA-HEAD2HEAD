@@ -1,14 +1,15 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { ArrowDownRight, Check, Clock, Crown, Flame, Pencil, Percent, Share2, TrendingDown, Wine } from 'lucide-react'
+import { ArrowDownRight, Check, Clock, Crown, Flame, Pencil, Percent, Share2, Sparkles, TrendingDown, Wine } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { Modal } from '@/components/ui/Modal'
 import { TieNames } from '@/components/widgets/TieNames'
 import { useTournamentData } from '@/lib/supabase/useTournamentData'
 import { useWhiskyBringers } from '@/lib/supabase/useWhiskyBringers'
 import { computeCareerRecords } from '@/lib/supabase/stats'
-import { mostWhiskyBringers } from '@/lib/supabase/whiskyBringers'
+import { mandatoryBringerForWeek } from '@/lib/supabase/standings'
+import { generousWhiskyBringers, mostWhiskyBringers } from '@/lib/supabase/whiskyBringers'
 import { formatWeekKey, getCurrentWeekKey } from '@/lib/utils/dateHelpers'
 import { copyText } from '@/lib/utils/clipboard'
 import { regularsOnly } from '@/lib/utils/playerHelpers'
@@ -80,33 +81,63 @@ function RecordRow({
 
 /**
  * Career records + all-time champion trophy cabinet, powered entirely by
- * client-side data. A hero crown for the all-time #1, then two groups: the
- * winning streak (the gold), and the "wall of shame" — most losses and the
- * longest miserable runs.
+ * client-side data. A hero crown for the all-time #1, the winning records,
+ * the "wall of shame" (active losing streak, worst win %, confirmed mandatory
+ * whisky bringers), and שולחן נדיב for voluntary bringers.
  */
 export function RecordsBoard() {
   const { players, matches, loading } = useTournamentData()
   const [copied, setCopied] = useState(false)
   const [bringersOpen, setBringersOpen] = useState(false)
-  const { history: bringerHistory, setBringers } = useWhiskyBringers()
+  const { history: bringerHistory, setGenerous, setMandatory } = useWhiskyBringers()
 
   const records = useMemo(() => computeCareerRecords(matches, players), [matches, players])
   const bringerRecord = useMemo(
     () => mostWhiskyBringers(bringerHistory, players),
     [bringerHistory, players]
   )
+  const generousRows = useMemo(
+    () => generousWhiskyBringers(bringerHistory, players),
+    [bringerHistory, players]
+  )
+  const matchWeeks = useMemo(
+    () =>
+      [...new Set(matches.filter((m) => !m.deleted_at).map((m) => m.week_start_date))].sort((a, b) =>
+        b.localeCompare(a)
+      ),
+    [matches]
+  )
+  const latestMatchWeek = matchWeeks[0] ?? null
   const bringerWeeks = useMemo(() => {
-    const keys = [...new Set(matches.filter((m) => !m.deleted_at).map((m) => m.week_start_date))]
+    const keys = [...matchWeeks]
     if (keys.length) {
       const current = getCurrentWeekKey()
       if (!keys.includes(current)) keys.push(current)
     }
     return keys.sort((a, b) => b.localeCompare(a))
-  }, [matches])
+  }, [matchWeeks])
   const bringerOptions = useMemo(
     () => regularsOnly(players).slice().sort((a, b) => a.name.localeCompare(b.name)),
     [players]
   )
+  const playerNameById = useMemo(
+    () => new Map(players.map((p) => [p.id, p.name])),
+    [players]
+  )
+  const mandatoryByWeek = useMemo(() => {
+    const map = new Map<string, NonNullable<ReturnType<typeof mandatoryBringerForWeek>>>()
+    for (const weekKey of bringerWeeks) {
+      const candidate = mandatoryBringerForWeek(weekKey, players, matches)
+      if (candidate) map.set(weekKey, candidate)
+    }
+    return map
+  }, [bringerWeeks, players, matches])
+  const pendingMandatory =
+    latestMatchWeek &&
+    mandatoryByWeek.get(latestMatchWeek) &&
+    !bringerHistory[latestMatchWeek]?.mandatory
+      ? mandatoryByWeek.get(latestMatchWeek)!
+      : null
 
   if (loading) return <p className="py-10 text-center text-muted-foreground">טוען…</p>
 
@@ -170,6 +201,40 @@ export function RecordsBoard() {
           </div>
         )}
       </div>
+
+      {pendingMandatory && latestMatchWeek && (
+        <div className="rise-in flex flex-col gap-3 rounded-2xl border border-accent/40 bg-accent/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/20 text-accent">
+              <Wine className="h-5 w-5" />
+            </span>
+            <div>
+              <p className="text-[11px] font-medium text-muted-foreground">
+                אישור מביא הוויסקי · {formatWeekKey(latestMatchWeek)}
+              </p>
+              <p className="text-sm font-bold">
+                {pendingMandatory.playerName} היה צריך להביא את הוויסקי — הוא הביא?
+              </p>
+            </div>
+          </div>
+          <div className="flex shrink-0 gap-2">
+            <Button
+              size="sm"
+              variant="success"
+              onClick={() => void setMandatory(latestMatchWeek, pendingMandatory.playerId, true)}
+            >
+              כן, הביא 🥃
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void setMandatory(latestMatchWeek, pendingMandatory.playerId, false)}
+            >
+              לא
+            </Button>
+          </div>
+        </div>
+      )}
 
       {(records.bestRatio || records.currentWinStreak) && (
         <section className="flex flex-col gap-2">
@@ -259,7 +324,25 @@ export function RecordsBoard() {
         </section>
       )}
 
-      {!champion && !records.currentWinStreak && !records.bestRatio && !hasShame && bringerWeeks.length === 0 && (
+      {generousRows.length > 0 && (
+        <section className="flex flex-col gap-2">
+          <h2 className="flex items-center gap-1.5 px-1 text-sm font-bold">
+            <Sparkles className="h-4 w-4 text-accent" /> שולחן נדיב
+          </h2>
+          <div className="flex flex-col divide-y divide-border/60 overflow-hidden rounded-2xl border border-accent/30 bg-accent/5">
+            {generousRows.map((row) => (
+              <div key={row.playerId} className="flex items-center justify-between gap-3 px-4 py-3">
+                <span className="text-sm font-semibold">{row.name}</span>
+                <span className="flex items-center gap-1.5 text-sm font-bold tabular-nums text-accent">
+                  <Wine className="h-4 w-4" /> {row.count} פעמים
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!champion && !records.currentWinStreak && !records.bestRatio && !hasShame && bringerWeeks.length === 0 && generousRows.length === 0 && (
         <div className="rounded-2xl border border-dashed border-border bg-surface/50 py-12 text-center">
           <p className="text-3xl">🏆</p>
           <p className="mt-2 text-sm text-muted-foreground">אין עדיין שיאים — רשמו את המשחק הראשון ופתחו את ארון הגביעים!</p>
@@ -272,41 +355,92 @@ export function RecordsBoard() {
         title="מביאי הוויסקי"
       >
         <p className="mb-3 text-xs text-muted-foreground">
-          סימון ידני של מי הביא וויסקי בכל שבוע (אפשר לבחור כמה) — לא מחושב מכלל הטבלה האוטומטי.
+          חייב להביא: מי שהפסיד בשבוע שעבר (אחד בלבד). מביא כי בא לו: שולחן נדיב (אפשר לבחור כמה).
         </p>
         <ul className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto pe-1">
           {bringerWeeks.map((weekKey) => {
-            const selectedIds = bringerHistory[weekKey] ?? []
-            const toggleBringer = (playerId: string) => {
+            const weekRecord = bringerHistory[weekKey]
+            const selectedIds = weekRecord?.generous ?? []
+            const mandatoryCandidate = mandatoryByWeek.get(weekKey)
+            const storedMandatory = weekRecord?.mandatory
+            const mandatoryPlayerId = storedMandatory?.playerId ?? mandatoryCandidate?.playerId ?? null
+            const mandatoryName = mandatoryPlayerId
+              ? (playerNameById.get(mandatoryPlayerId) ?? '?')
+              : null
+            const mandatoryBrought = storedMandatory?.brought
+            const toggleGenerous = (playerId: string) => {
               const next = selectedIds.includes(playerId)
                 ? selectedIds.filter((id) => id !== playerId)
                 : [...selectedIds, playerId]
-              void setBringers(weekKey, next)
+              void setGenerous(weekKey, next)
             }
             return (
               <li key={weekKey} className="rounded-xl border border-border bg-background/40 p-2.5">
                 <p className="mb-2 text-xs font-semibold text-muted-foreground">
                   {formatWeekKey(weekKey)}
                 </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {bringerOptions.map((p) => {
-                    const selected = selectedIds.includes(p.id)
-                    return (
+
+                <div className="mb-2.5">
+                  <p className="mb-1 text-[11px] font-medium text-muted-foreground">
+                    חייב להביא (הפסיד בשבוע שעבר)
+                  </p>
+                  {mandatoryName && mandatoryPlayerId ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-semibold">{mandatoryName}</span>
                       <button
-                        key={p.id}
                         type="button"
-                        aria-pressed={selected}
-                        onClick={() => toggleBringer(p.id)}
+                        aria-pressed={mandatoryBrought === true}
+                        onClick={() => void setMandatory(weekKey, mandatoryPlayerId, true)}
                         className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-200 ${
-                          selected
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-border bg-surface text-foreground hover:border-primary/40'
+                          mandatoryBrought === true
+                            ? 'border-success bg-success text-success-foreground'
+                            : 'border-border bg-surface text-foreground hover:border-success/50'
                         }`}
                       >
-                        {p.name}
+                        הביא
                       </button>
-                    )
-                  })}
+                      <button
+                        type="button"
+                        aria-pressed={mandatoryBrought === false}
+                        onClick={() => void setMandatory(weekKey, mandatoryPlayerId, false)}
+                        className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-200 ${
+                          mandatoryBrought === false
+                            ? 'border-destructive bg-destructive text-destructive-foreground'
+                            : 'border-border bg-surface text-foreground hover:border-destructive/50'
+                        }`}
+                      >
+                        לא הביא
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">אין נתוני ליגה משבוע שעבר</p>
+                  )}
+                </div>
+
+                <div>
+                  <p className="mb-1 text-[11px] font-medium text-muted-foreground">
+                    מביא כי בא לו (שולחן נדיב)
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {bringerOptions.map((p) => {
+                      const selected = selectedIds.includes(p.id)
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => toggleGenerous(p.id)}
+                          className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors duration-200 ${
+                            selected
+                              ? 'border-accent bg-accent text-accent-foreground'
+                              : 'border-border bg-surface text-foreground hover:border-accent/50'
+                          }`}
+                        >
+                          {p.name}
+                        </button>
+                      )
+                    })}
+                  </div>
                 </div>
               </li>
             )
