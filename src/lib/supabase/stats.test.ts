@@ -83,23 +83,43 @@ describe('computeCareerRecords.currentWinStreak', () => {
 })
 
 describe('computeFunFacts', () => {
-  it('picks the top scorer, the sieve, the draw king and the wildest match', () => {
+  it('uses only the most recent gameweek for the facts', () => {
     const matches = [
-      match('m1', 'a', 'b', 5, 0, '2026-08-08T18:00:00Z'),
+      // Older week — big numbers that must not leak into this week's facts.
+      match('m1', 'a', 'b', 9, 0, '2026-08-08T18:00:00Z'),
       match('m2', 'b', 'c', 2, 2, '2026-08-08T19:00:00Z'),
-      match('m3', 'c', 'a', 0, 1, '2026-08-15T18:00:00Z'),
+      // Latest week.
+      match('m3', 'a', 'b', 4, 3, '2026-08-15T18:00:00Z'),
+      match('m4', 'b', 'c', 0, 2, '2026-08-15T19:00:00Z'),
     ]
     const facts = computeFunFacts(matches, players)
     const titles = facts.map((f) => f.title)
     expect(titles).toContain('מלך השערים')
     expect(titles).toContain('המשחק המטורף')
     const scorer = facts.find((f) => f.title === 'מלך השערים')
-    expect(scorer?.holder).toBe('יוסף') // 5 + 1 = 6 goals
+    expect(scorer?.holder).toBe('יוסף')
+    expect(scorer?.detail).toBe('4 שערים') // ignoring the 9-goal game from the older week
     const wild = facts.find((f) => f.title === 'המשחק המטורף')
-    expect(wild?.detail).toBe('5 שערים') // 5-0
+    expect(wild?.detail).toBe('7 שערים') // 4-3 in the latest week, not the 9-0
   })
 
   it('returns an empty list with no matches', () => {
     expect(computeFunFacts([], players)).toEqual([])
+  })
+})
+
+describe('computeCareerRecords active players only', () => {
+  it('ignores inactive regulars when crowning all-time records', () => {
+    const retired: Player = { ...player('d', 'מנש'), is_active: false }
+    const activePlayers = [a, b]
+    const matches = [
+      match('m1', 'd', 'a', 5, 0, '2026-08-08T18:00:00Z'),
+      match('m2', 'd', 'a', 5, 0, '2026-08-08T19:00:00Z'),
+      match('m3', 'b', 'a', 2, 0, '2026-08-08T20:00:00Z'),
+    ]
+    const records = computeCareerRecords(matches, [...activePlayers, retired])
+    expect(records.overallChampion?.name).toBe('ספי')
+    expect(records.mostLosses?.name).toBe('יוסף')
+    expect(records.bestRatio?.name).toBe('יוסף') // not the retired 5-0 winner
   })
 })

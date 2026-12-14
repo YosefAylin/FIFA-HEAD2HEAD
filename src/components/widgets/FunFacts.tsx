@@ -6,7 +6,7 @@ import { useTournamentData } from '@/lib/supabase/useTournamentData'
 import { computeFunFacts } from '@/lib/supabase/stats'
 
 /**
- * Lightweight all-time trivia board — the playful counterweight to the serious
+ * Lightweight last-week trivia board — the playful counterweight to the serious
  * records. Renders nothing until there is at least one fact to show.
  */
 export function FunFacts() {

@@ -204,8 +204,8 @@ export interface CareerRecords {
  * gracefully before any matches exist.
  */
 export function computeCareerRecords(matches: Match[], players: Player[]): CareerRecords {
-  // Career records are all-time: guests are excluded.
-  const regulars = regularsOnly(players)
+  // Career records are all-time: guests and inactive players are excluded.
+  const regulars = regularsOnly(players).filter((p) => p.is_active !== false)
 
   const active = matches.filter((m) => !m.deleted_at)
 
@@ -336,18 +336,23 @@ export interface FunFact {
 }
 
 /**
- * Playful all-time trivia derived purely from the match data — the lighter
+ * Playful trivia from the most recent gameweek's matches — the lighter
  * counterweight to the serious career records. Null-safe: facts only appear
  * once there is data to back them.
  */
 export function computeFunFacts(matches: Match[], players: Player[]): FunFact[] {
   const active = matches.filter((m) => !m.deleted_at)
+  const latestWeek = active.reduce(
+    (latest, m) => (m.week_start_date > latest ? m.week_start_date : latest),
+    ''
+  )
+  const weekMatches = active.filter((m) => m.week_start_date === latestWeek)
   const regulars = regularsOnly(players)
   const byId = new Map(players.map((p) => [p.id, p]))
   const nameOf = (id: string | null) => byId.get(id ?? '')?.name ?? '?'
 
   const stats = regulars
-    .map((p) => ({ p, s: computePlayerStats(active, p.id) }))
+    .map((p) => ({ p, s: computePlayerStats(weekMatches, p.id) }))
     .filter((r) => r.s.matches > 0)
 
   const top = (pick: (s: PlayerStats) => number) =>
@@ -382,7 +387,9 @@ export function computeFunFacts(matches: Match[], players: Player[]): FunFact[] 
   if (hot)
     facts.push({ emoji: '🔥', title: 'ברצף', holder: hot.p.name, detail: `${hot.s.currentStreak.length} ניצחונות` })
 
-  const wild = active.slice().sort((a, b) => b.home_score + b.away_score - (a.home_score + a.away_score))[0]
+  const wild = weekMatches
+    .slice()
+    .sort((a, b) => b.home_score + b.away_score - (a.home_score + a.away_score))[0]
   if (wild && wild.home_score + wild.away_score > 0)
     facts.push({
       emoji: '💥',
