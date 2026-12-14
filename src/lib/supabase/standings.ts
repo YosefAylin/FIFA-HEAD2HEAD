@@ -1,5 +1,5 @@
 import { computePlayerStats } from '@/lib/supabase/stats'
-import { distinctDayKeys, matchDayKey } from '@/lib/utils/dateHelpers'
+import { matchDayKey } from '@/lib/utils/dateHelpers'
 import { regularsOnly } from '@/lib/utils/playerHelpers'
 import type { Match, Player, StandingsRow } from '@/lib/types/database'
 
@@ -97,34 +97,67 @@ export function buildDayStandings(
   )
 }
 
-export interface LatestTournamentLoser {
-  dayKey: string
+export interface WhiskyExemptPlayer {
+  /** The gameweek whose leaderboard decided the exempt player. */
+  weekKey: string
   playerId: string
   playerName: string
+  /** True when the same player was last the previous week too, so second-to-last is picked. */
+  repeatLast: boolean
 }
 
 /**
- * The regular who finished last in the most recent tournament day — the whisky
- * "victim". Guests are skipped (they never carry the bottle); null before any
- * match. Used to exempt the latest loser from the whisky calculation.
+ * The player who brought the whisky in the most recent gameweek: last place in
+ * that week's leaderboard — unless the same player was last the previous week
+ * too, in which case he was exempt and the second-to-last player brought it.
+ * Guests and inactive players are skipped (they never carry the bottle); null
+ * before any match.
  */
-export function latestTournamentLoser(
+export function whiskyExemptPlayer(
   players: Player[],
   matches: Match[]
-): LatestTournamentLoser | null {
+): WhiskyExemptPlayer | null {
   const active = matches.filter((m) => !m.deleted_at)
-  const days = distinctDayKeys(active)
-  if (!days.length) return null
+  const weeks = [...new Set(active.map((m) => m.week_start_date))].sort((a, b) =>
+    b.localeCompare(a)
+  )
+  if (!weeks.length) return null
 
-  const dayKey = days[0]
   const regularIds = new Set(
     regularsOnly(players)
       .filter((p) => p.is_active !== false)
       .map((p) => p.id)
   )
-  const rows = buildDayStandings(players, active, dayKey).filter((r) => regularIds.has(r.player_id))
-  const last = rows[rows.length - 1]
-  return last ? { dayKey, playerId: last.player_id, playerName: last.player_name } : null
+  const standingsForWeek = (weekKey: string): StandingsRow[] => {
+    const weekMatches = active.filter((m) => m.week_start_date === weekKey)
+    return sortStandings(
+      players
+        .map((p) => toRow(p, weekMatches, weekKey))
+        .filter((r) => r.matches_played > 0 && regularIds.has(r.player_id))
+    )
+  }
+
+  const latestRows = standingsForWeek(weeks[0])
+  const last = latestRows[latestRows.length - 1]
+  if (!last) return null
+
+  let target = last
+  let repeatLast = false
+  if (weeks.length > 1) {
+    const prevRows = standingsForWeek(weeks[1])
+    const prevLast = prevRows[prevRows.length - 1]
+    if (prevLast?.player_id === last.player_id && latestRows.length > 1) {
+      target = latestRows[latestRows.length - 2]
+      repeatLast = true
+    }
+  }
+
+  return {
+    weekKey: weeks[0],
+    playerId: target.player_id,
+    playerName: target.player_name,
+    repeatLast,
+  }
 }
 
 export interface PlayerMatchLine {

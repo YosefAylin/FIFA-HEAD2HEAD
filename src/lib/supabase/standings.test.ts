@@ -3,8 +3,8 @@ import {
   buildPlayerTournamentHistory,
   groupStandingsRows,
   lastPlayerTournament,
-  latestTournamentLoser,
   playerMatchesInDay,
+  whiskyExemptPlayer,
 } from './standings'
 import type { Match, Player, StandingsRow } from '@/lib/types/database'
 
@@ -202,7 +202,7 @@ describe('playerMatchesInDay', () => {
     expect(playerMatchesInDay([], roster, 'p1', '2026-08-22')).toEqual([])
   })
 })
-describe('latestTournamentLoser', () => {
+describe('whiskyExemptPlayer', () => {
   const roster: Player[] = [
     player({ id: 'p1', name: 'יוסף' }),
     player({ id: 'p2', name: 'ספי' }),
@@ -211,30 +211,42 @@ describe('latestTournamentLoser', () => {
     player({ id: 'g2', name: 'אורח ב' , is_guest: true }),
   ]
 
-  it('returns the last-place regular of the newest tournament day', () => {
-    const matches = [
-      // older day — p1 loses
-      match({ id: 'a', home_player_1_id: 'p2', away_player_1_id: 'p1', home_score: 1, away_score: 0, created_at: '2026-08-15T18:00:00Z' }),
-      // newer day — p3 loses to p1 and only draws the guest
-      match({ id: 'b', home_player_1_id: 'p1', away_player_1_id: 'p3', home_score: 2, away_score: 0, created_at: '2026-08-22T18:00:00Z' }),
-      match({ id: 'c', home_player_1_id: 'g1', away_player_1_id: 'p3', home_score: 0, away_score: 0, created_at: '2026-08-22T19:00:00Z' }),
+  const week = (weekKey: string, loserId: string) => {
+    const [top, middle] = ['p1', 'p2', 'p3'].filter((id) => id !== loserId)
+    return [
+      match({ id: `${weekKey}-1`, week_start_date: weekKey, home_player_1_id: top, away_player_1_id: loserId, home_score: 2, away_score: 0 }),
+      match({ id: `${weekKey}-2`, week_start_date: weekKey, home_player_1_id: top, away_player_1_id: middle, home_score: 2, away_score: 0 }),
+      match({ id: `${weekKey}-3`, week_start_date: weekKey, home_player_1_id: middle, away_player_1_id: loserId, home_score: 1, away_score: 0 }),
     ]
-    const loser = latestTournamentLoser(roster, matches)
-    expect(loser?.dayKey).toBe('2026-08-22')
-    expect(loser?.playerId).toBe('p3')
-    expect(loser?.playerName).toBe('אשגרה')
+  }
+
+  it('returns the last-place regular of the newest week, ignoring guests', () => {
+    const matches = [
+      ...week('2026-08-15', 'p1'),
+      ...week('2026-08-22', 'p3'),
+      // Guest loses heavily but guests never carry the bottle.
+      match({ id: 'g', week_start_date: '2026-08-22', home_player_1_id: 'g1', away_player_1_id: 'p3', home_score: 5, away_score: 0 }),
+    ]
+    const exempt = whiskyExemptPlayer(roster, matches)
+    expect(exempt).toMatchObject({ weekKey: '2026-08-22', playerId: 'p3', repeatLast: false })
+  })
+
+  it('picks second-to-last when the same player was last the previous week too', () => {
+    const matches = [...week('2026-08-15', 'p3'), ...week('2026-08-22', 'p3')]
+    const exempt = whiskyExemptPlayer(roster, matches)
+    expect(exempt).toMatchObject({ weekKey: '2026-08-22', playerId: 'p2', repeatLast: true })
   })
 
   it('ignores deleted matches and returns null before any result', () => {
     const deleted = match({ id: 'a', deleted_at: '2026-08-22T20:00:00Z' })
-    expect(latestTournamentLoser(roster, [deleted])).toBeNull()
-    expect(latestTournamentLoser(roster, [])).toBeNull()
+    expect(whiskyExemptPlayer(roster, [deleted])).toBeNull()
+    expect(whiskyExemptPlayer(roster, [])).toBeNull()
   })
 
   it('returns null when only guests played', () => {
     const matches = [
       match({ id: 'a', home_player_1_id: 'g1', away_player_1_id: 'g2', home_score: 1, away_score: 0, created_at: '2026-08-22T18:00:00Z' }),
     ]
-    expect(latestTournamentLoser(roster, matches)).toBeNull()
+    expect(whiskyExemptPlayer(roster, matches)).toBeNull()
   })
 })

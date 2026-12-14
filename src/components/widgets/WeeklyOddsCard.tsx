@@ -10,7 +10,7 @@ import { useWhiskyExemptions } from '@/lib/supabase/useWhiskyExemptions'
 import { computePlayerStats } from '@/lib/supabase/stats'
 import { computePlayerOddsAll, recentFormScore } from '@/lib/supabase/odds'
 import { POWER_RANK, rosterFor } from '@/lib/data/roster'
-import { formatDayKey, getRecentWeekKeys } from '@/lib/utils/dateHelpers'
+import { formatWeekKey, getRecentWeekKeys } from '@/lib/utils/dateHelpers'
 import { regularsOnly } from '@/lib/utils/playerHelpers'
 import type { PlayerOdds } from '@/lib/supabase/odds'
 
@@ -67,7 +67,7 @@ export function WeeklyOddsCard() {
     const formScores = new Map<string, number | undefined>(
       eligible.map((i) => [i.id, i.season.matches > 0 ? recentFormScore(i.season.form) : undefined])
     )
-    // Exempt players (latest loser + manual pardons) carry no whisky risk, so
+    // Exempt players (latest bringer + manual pardons) carry no whisky risk, so
     // they're out of the calculation and the percentages re-normalise.
     const inPlay = eligible.filter((i) => !exemptions.exemptIds.has(i.id))
     const exemptList = active.filter((p) => exemptions.exemptIds.has(p.id))
@@ -154,25 +154,23 @@ export function WeeklyOddsCard() {
                       <span
                         className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
                         title={
-                          exemptions.autoLoser
-                            ? `מקום אחרון · ${formatDayKey(exemptions.autoLoser.dayKey)}`
-                            : 'מקום אחרון'
+                          exemptions.autoBringer
+                            ? `הביא וויסקי · ${formatWeekKey(exemptions.autoBringer.weekKey)}`
+                            : 'הביא וויסקי'
                         }
                       >
-                        מקום אחרון
+                        הביא וויסקי
                       </span>
                     )}
                   </span>
-                  {!auto && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-[11px] text-muted-foreground"
-                      onClick={() => void exemptions.toggle(p.id, false)}
-                    >
-                      בטל פטור
-                    </Button>
-                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-[11px] text-muted-foreground"
+                    onClick={() => void exemptions.toggle(p.id, false)}
+                  >
+                    בטל פטור
+                  </Button>
                 </li>
               )
             })}

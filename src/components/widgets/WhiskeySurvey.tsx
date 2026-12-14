@@ -11,7 +11,7 @@ import {
 } from '@/lib/supabase/survey'
 import { useTournamentData } from '@/lib/supabase/useTournamentData'
 import { useWhiskyExemptions } from '@/lib/supabase/useWhiskyExemptions'
-import { formatDayKey, formatWeekKey, getCurrentWeekKey } from '@/lib/utils/dateHelpers'
+import { formatWeekKey, getCurrentWeekKey } from '@/lib/utils/dateHelpers'
 import { avatarUrlFor } from '@/lib/utils/avatarHelpers'
 import type { Player, WhiskeyResult } from '@/lib/types/database'
 
@@ -221,14 +221,24 @@ export function WhiskeySurvey({ players }: { players: Player[] }) {
       ) : (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {rows.map((row, i) => (
-            <VoteCard
-              key={row.p.id}
-              row={row}
-              index={i}
-              maxVotes={maxVotes}
-              leader={row.votes > 0 && row.votes === maxVotes}
-              onVote={(id) => void handleVote(id)}
-            />
+            <div key={row.p.id} className="flex flex-col gap-1">
+              <VoteCard
+                row={row}
+                index={i}
+                maxVotes={maxVotes}
+                leader={row.votes > 0 && row.votes === maxVotes}
+                onVote={(id) => void handleVote(id)}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 self-end px-2 text-[11px] text-muted-foreground"
+                title="פטור מהוויסקי"
+                onClick={() => void exemptions.toggle(row.p.id, true)}
+              >
+                פטור
+              </Button>
+            </div>
           ))}
         </div>
       )}
@@ -247,25 +257,23 @@ export function WhiskeySurvey({ players }: { players: Player[] }) {
                       <span
                         className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground"
                         title={
-                          exemptions.autoLoser
-                            ? `מקום אחרון · ${formatDayKey(exemptions.autoLoser.dayKey)}`
-                            : 'מקום אחרון'
+                          exemptions.autoBringer
+                            ? `הביא וויסקי · ${formatWeekKey(exemptions.autoBringer.weekKey)}`
+                            : 'הביא וויסקי'
                         }
                       >
-                        מקום אחרון
+                        הביא וויסקי
                       </span>
                     )}
                   </span>
-                  {!auto && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-[11px] text-muted-foreground"
-                      onClick={() => void exemptions.toggle(p.id, false)}
-                    >
-                      בטל פטור
-                    </Button>
-                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-7 px-2 text-[11px] text-muted-foreground"
+                    onClick={() => void exemptions.toggle(p.id, false)}
+                  >
+                    בטל פטור
+                  </Button>
                 </li>
               )
             })}
